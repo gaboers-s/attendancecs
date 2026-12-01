@@ -6,7 +6,7 @@ import MainLayout from '@/components/layout/MainLayout'
 import { useAuth } from '@/context/AuthContext'
 import { getEvents } from '@/services/eventService'
 import { getDashboardOverview } from '@/services/dashboardService'
-import { readEmailConfig, setActiveEmailProfile } from '@/services/emailConfigService'
+import { getCachedEmailConfig, loadEmailConfig, setActiveEmailProfile } from '@/services/emailConfigService'
 
 function StatCard({ icon: Icon, label, value, detail, accent }) {
   return <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex items-start justify-between"><div><p className="text-sm text-slate-500">{label}</p><p className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">{value}</p></div><div className={`rounded-lg p-2.5 ${accent}`}><Icon size={19} /></div></div><p className="mt-4 flex items-center gap-1 text-xs text-slate-500"><ArrowUpRight size={13} className="text-emerald-600" />{detail}</p></article>
@@ -52,16 +52,25 @@ export default function DashboardPage() {
   const isSuperAdmin = user?.role === 'super_admin'
 
   useEffect(() => {
-    const config = readEmailConfig()
-    const profiles = Array.isArray(config.profiles) && config.profiles.length > 0
-      ? config.profiles
-      : (config.serviceId || config.templateId || config.publicKey ? [{ ...config, id: config.id || config.activeProfileId || 'primary', label: config.label || 'Primary account' }] : [])
-    setEmailProfiles(profiles)
-    setActiveEmailProfileId(config.activeProfileId || profiles[0]?.id || '')
+    const applyConfig = (config) => {
+      const profiles = Array.isArray(config.profiles) ? config.profiles : []
+      setEmailProfiles(profiles)
+      setActiveEmailProfileId(config.activeProfileId || profiles[0]?.id || '')
+    }
+    applyConfig(getCachedEmailConfig())
+    loadEmailConfig().then((result) => {
+      applyConfig(result.data)
+      if (result.error) console.warn('EmailJS config load failed:', result.error)
+    })
   }, [user])
 
-  function handleEmailProfileChange(profileId) {
-    const next = setActiveEmailProfile(profileId)
+  async function handleEmailProfileChange(profileId) {
+    const result = await setActiveEmailProfile(profileId)
+    if (result.error) {
+      toast.error(result.error)
+      return
+    }
+    const next = result.data
     setEmailProfiles(next.profiles || [])
     setActiveEmailProfileId(next.activeProfileId || profileId)
     const selected = (next.profiles || []).find((profile) => profile.id === (next.activeProfileId || profileId))
@@ -142,11 +151,11 @@ export default function DashboardPage() {
         <StatCard icon={Activity} label="Student logins today" value={isLoadingOverview ? '…' : overview.loginsToday} detail="Live from access logs" accent="bg-violet-50 text-violet-600" />
       </div>
 
-      <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      {isSuperAdmin && <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm font-semibold text-slate-900">EmailJS admin settings</p>
-            <p className="mt-1 text-sm text-slate-500">Choose which EmailJS service account this device uses for timeout/certificate emails.</p>
+            <p className="mt-1 text-sm text-slate-500">Choose which shared EmailJS account is active for timeout/certificate emails across devices.</p>
           </div>
           <Link to="/settings" className="inline-flex items-center gap-2 rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">
             <Settings size={16} /> Open settings
@@ -156,7 +165,7 @@ export default function DashboardPage() {
         <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {emailProfiles.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-slate-500 md:col-span-2 xl:col-span-3">
-              No EmailJS account saved yet for this device.
+              No shared EmailJS account saved yet.
             </div>
           ) : (
             <>
@@ -171,7 +180,7 @@ export default function DashboardPage() {
                     <option key={profile.id} value={profile.id}>{profile.label || 'EmailJS account'}{profile.serviceId ? ` — ${profile.serviceId}` : ''}</option>
                   ))}
                 </select>
-                <p className="mt-2 text-xs text-slate-500">The selected account is used by Time Out emails on this browser/device.</p>
+                <p className="mt-2 text-xs text-slate-500">The selected account is used for Time Out emails on every device.</p>
               </label>
 
               {emailProfiles.map((profile) => (
@@ -192,7 +201,7 @@ export default function DashboardPage() {
             </>
           )}
         </div>
-      </div>
+      </div>}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         {isSuperAdmin && <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"><div className="flex items-center justify-between border-b border-slate-100 p-6"><div><h2 className="flex items-center gap-2 text-lg font-semibold text-slate-950"><LogIn size={19} className="text-blue-600" /> Recent student logins</h2><p className="mt-1 text-sm text-slate-500">Student access activity from the latest sessions.</p></div><button type="button" title="Refresh login logs" onClick={() => { refreshLogs(); loadOverview() }} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"><RefreshCw size={17} className={isRefreshing || isLoadingOverview ? 'animate-spin' : ''} /></button></div><div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="px-6 py-3">Username</th><th className="px-6 py-3">Status</th><th className="px-6 py-3">Time (PHT)</th></tr></thead><tbody className="divide-y divide-slate-100">{logs.length === 0 ? <tr><td colSpan="3" className="px-6 py-10 text-center text-slate-500">No login activity yet.</td></tr> : logs.slice(0, 8).map((log) => <tr key={log.id}><td className="px-6 py-4 font-medium text-slate-900">{log.username}</td><td className="px-6 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${log.succeeded ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>{log.succeeded ? 'Successful' : 'Failed'}</span></td><td className="px-6 py-4 text-slate-500">{manilaDateTime(log.created_at)}</td></tr>)}</tbody></table></div></section>}

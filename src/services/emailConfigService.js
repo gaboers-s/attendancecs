@@ -1,4 +1,4 @@
-export const EMAILJS_STORAGE_KEY = 'attendance_emailjs_config_v1'
+﻿export const EMAILJS_STORAGE_KEY = 'attendance_emailjs_config_v1'
 
 export const defaultEmailConfig = {
   id: '',
@@ -11,6 +11,10 @@ export const defaultEmailConfig = {
   enabled: true,
   profiles: [],
   activeProfileId: '',
+}
+
+function getSessionToken() {
+  return localStorage.getItem('attendance_session_token')
 }
 
 function normalizeProfile(config = {}, fallbackLabel = 'Primary account') {
@@ -29,41 +33,88 @@ function normalizeProfile(config = {}, fallbackLabel = 'Primary account') {
   }
 }
 
-export function readEmailConfig() {
-  try {
-    const raw = localStorage.getItem(EMAILJS_STORAGE_KEY)
-    if (!raw) {
-      return { ...defaultEmailConfig }
+function normalizeEmailConfig(parsed) {
+  if (Array.isArray(parsed?.profiles)) {
+    const profiles = parsed.profiles.map((profile) => normalizeProfile(profile, 'Primary account'))
+    const activeProfileId = parsed.activeProfileId || profiles[0]?.id || ''
+    const activeProfile = profiles.find((profile) => profile.id === activeProfileId) || profiles[0] || { ...defaultEmailConfig }
+    return {
+      ...defaultEmailConfig,
+      ...activeProfile,
+      profiles,
+      activeProfileId: activeProfile.id || '',
     }
+  }
 
-    const parsed = JSON.parse(raw)
-
-    if (Array.isArray(parsed?.profiles)) {
-      const profiles = parsed.profiles.map((profile) => normalizeProfile(profile, 'Primary account'))
-      const activeProfileId = parsed.activeProfileId || profiles[0]?.id || ''
-      const activeProfile = profiles.find((profile) => profile.id === activeProfileId) || profiles[0] || { ...defaultEmailConfig }
-      return {
-        ...defaultEmailConfig,
-        ...activeProfile,
-        profiles,
-        activeProfileId: activeProfile.id || '',
-      }
-    }
-
-    const singleProfile = normalizeProfile(parsed || {}, 'Primary account')
+  if (parsed && typeof parsed === 'object' && (parsed.serviceId || parsed.templateId || parsed.publicKey || parsed.id || parsed.label)) {
+    const singleProfile = normalizeProfile(parsed, 'Primary account')
     return {
       ...defaultEmailConfig,
       ...singleProfile,
       profiles: [singleProfile],
       activeProfileId: singleProfile.id,
     }
+  }
+
+  return { ...defaultEmailConfig }
+}
+
+function cacheEmailConfig(config) {
+  const normalized = normalizeEmailConfig(config)
+  localStorage.setItem(EMAILJS_STORAGE_KEY, JSON.stringify({
+    activeProfileId: normalized.activeProfileId,
+    profiles: normalized.profiles,
+  }))
+  return normalized
+}
+
+export function getCachedEmailConfig() {
+  try {
+    const raw = localStorage.getItem(EMAILJS_STORAGE_KEY)
+    if (!raw) return { ...defaultEmailConfig }
+    return normalizeEmailConfig(JSON.parse(raw))
   } catch {
     return { ...defaultEmailConfig }
   }
 }
 
-export function saveEmailConfig(config) {
-  const current = readEmailConfig()
+// Backward-compatible sync read from local cache.
+export function readEmailConfig() {
+  return getCachedEmailConfig()
+}
+
+export async function loadEmailConfig() {
+  const cached = getCachedEmailConfig()
+  const sessionToken = getSessionToken()
+  if (!sessionToken) return { data: cached, error: null, source: 'cache' }
+
+  const { supabase } = await import('@/lib/supabase')
+  const { data, error } = await supabase.rpc('get_emailjs_config', { p_session_token: sessionToken })
+  if (error) {
+    return { data: cached, error: error.message, source: 'cache' }
+  }
+
+  if (data && typeof data === 'object' && (Array.isArray(data.profiles) || data.serviceId || data.templateId || data.publicKey)) {
+    return { data: cacheEmailConfig(data), error: null, source: 'remote' }
+  }
+
+  return { data: cached, error: null, source: 'cache' }
+}
+
+async function persistEmailConfig(payload) {
+  const sessionToken = getSessionToken()
+  if (!sessionToken) return { error: 'Active session required' }
+
+  const { supabase } = await import('@/lib/supabase')
+  const { error } = await supabase.rpc('save_emailjs_config', {
+    p_session_token: sessionToken,
+    p_config: payload,
+  })
+  return { error: error?.message || null }
+}
+
+export async function saveEmailConfig(config) {
+  const current = getCachedEmailConfig()
   const existingProfiles = Array.isArray(current.profiles) && current.profiles.length ? current.profiles : [normalizeProfile(current, 'Primary account')]
 
   const nextProfile = normalizeProfile({
@@ -85,21 +136,15 @@ export function saveEmailConfig(config) {
     })),
   }
 
-  localStorage.setItem(EMAILJS_STORAGE_KEY, JSON.stringify(payload))
+  const { error } = await persistEmailConfig(payload)
+  if (error) return { data: getCachedEmailConfig(), error }
 
-  const active = payload.profiles.find((profile) => profile.id === activeProfileId) || nextProfile
-  return {
-    ...defaultEmailConfig,
-    ...active,
-    profileId: active.id,
-    id: active.id,
-    profiles: payload.profiles,
-    activeProfileId: active.id,
-  }
+  const normalized = cacheEmailConfig(payload)
+  return { data: normalized, error: null }
 }
 
-export function setActiveEmailProfile(profileId) {
-  const current = readEmailConfig()
+export async function setActiveEmailProfile(profileId) {
+  const current = getCachedEmailConfig()
   const profiles = (current.profiles || []).map((profile) => ({
     ...profile,
     enabled: profile.id === profileId,
@@ -110,19 +155,14 @@ export function setActiveEmailProfile(profileId) {
     profiles,
   }
 
-  localStorage.setItem(EMAILJS_STORAGE_KEY, JSON.stringify(payload))
+  const { error } = await persistEmailConfig(payload)
+  if (error) return { data: getCachedEmailConfig(), error }
 
-  const active = profiles.find((profile) => profile.id === profileId) || profiles[0] || { ...defaultEmailConfig }
-  return {
-    ...defaultEmailConfig,
-    ...active,
-    profiles,
-    activeProfileId: active.id || '',
-  }
+  return { data: cacheEmailConfig(payload), error: null }
 }
 
-export function deleteEmailConfig(profileId) {
-  const current = readEmailConfig()
+export async function deleteEmailConfig(profileId) {
+  const current = getCachedEmailConfig()
   const profiles = (current.profiles || []).filter((profile) => profile.id !== profileId)
   const activeProfile = profiles[0] || { ...defaultEmailConfig }
   const payload = {
@@ -130,19 +170,19 @@ export function deleteEmailConfig(profileId) {
     profiles,
   }
 
-  localStorage.setItem(EMAILJS_STORAGE_KEY, JSON.stringify(payload))
-  return {
-    ...defaultEmailConfig,
-    ...activeProfile,
-    profiles,
-    activeProfileId: activeProfile.id || '',
-  }
+  const { error } = await persistEmailConfig(payload)
+  if (error) return { data: getCachedEmailConfig(), error }
+
+  return { data: cacheEmailConfig(payload), error: null }
 }
 
-export function resetEmailConfig() {
-  const resetConfig = { ...defaultEmailConfig }
+export async function resetEmailConfig() {
+  const payload = { activeProfileId: '', profiles: [] }
+  const { error } = await persistEmailConfig(payload)
+  if (error) return { data: getCachedEmailConfig(), error }
+
   localStorage.removeItem(EMAILJS_STORAGE_KEY)
-  return resetConfig
+  return { data: { ...defaultEmailConfig }, error: null }
 }
 
 export function buildStudentEmail(student) {
@@ -159,8 +199,7 @@ export function buildStudentEmail(student) {
   return `${lastName}.${studentCode}@alabang.sti.edu.ph`
 }
 
-export function buildTimeoutEmailPayload(student, event) {
-  const config = readEmailConfig()
+export function buildTimeoutEmailPayload(student, event, config = getCachedEmailConfig()) {
   const fullName = [student?.first_name, student?.middle_initial, student?.last_name].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
   const eventInfo = event || {}
   const eventDate = eventInfo?.starts_at || eventInfo?.event_date || new Date().toISOString()
@@ -183,8 +222,8 @@ export function buildTimeoutEmailPayload(student, event) {
   }
 }
 
-export function buildCertificateEmailPayload(student, event, certificateUrl, certificateFileName) {
-  const payload = buildTimeoutEmailPayload(student, event)
+export function buildCertificateEmailPayload(student, event, certificateUrl, certificateFileName, config = getCachedEmailConfig()) {
+  const payload = buildTimeoutEmailPayload(student, event, config)
   const safeUrl = certificateUrl || ''
   const safeName = certificateFileName || 'certificate.pdf'
   const linkHtml = safeUrl

@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { supabase } from '@/lib/supabase'
 import { timeInStudent, timeOutStudent } from '@/services/attendanceService'
-import { buildCertificateEmailPayload, buildStudentEmail, readEmailConfig } from '@/services/emailConfigService'
+import { buildCertificateEmailPayload, buildStudentEmail, getCachedEmailConfig, loadEmailConfig } from '@/services/emailConfigService'
 import { getCertificateTemplate, defaultCertificateTemplate } from '@/services/certificateService'
 import { generateCertificatePdfBlob } from '@/services/certificatePdfService'
 import CertificateViewer from '@/components/certificates/CertificateViewer'
@@ -58,7 +58,9 @@ export default function TimeInOut({ student, eventId, event, onChanged }) {
 	}
 
 	const sendTimeoutEmail = async () => {
-		const config = readEmailConfig()
+		const loaded = await loadEmailConfig()
+		const config = loaded.data || getCachedEmailConfig()
+		if (loaded.error) console.warn('EmailJS config load failed, using cached config:', loaded.error)
 		if (!config.enabled || !config.serviceId || !config.templateId || !config.publicKey) {
 			return { sent: false, reason: 'not-configured' }
 		}
@@ -100,7 +102,7 @@ export default function TimeInOut({ student, eventId, event, onChanged }) {
 				}
 			}
 
-			const payload = buildCertificateEmailPayload(student, eventDetails, certificateUrl, certificate?.fileName)
+			const payload = buildCertificateEmailPayload(student, eventDetails, certificateUrl, certificate?.fileName, config)
 			payload.to_email = studentEmail
 			console.info('Sending timeout email payload keys:', Object.keys(payload), 'certificate_url:', payload.certificate_url)
 			await emailjs.send(config.serviceId, config.templateId, payload, { publicKey: config.publicKey })

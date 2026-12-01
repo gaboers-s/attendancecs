@@ -1,71 +1,96 @@
-import { useEffect, useState } from 'react'
+﻿import { useEffect, useState } from 'react'
 import { CheckCircle2, Info, Mail, RotateCcw, Save, Send, Trash2 } from 'lucide-react'
 import emailjs from '@emailjs/browser'
-import { defaultEmailConfig, deleteEmailConfig, readEmailConfig, resetEmailConfig, saveEmailConfig, setActiveEmailProfile } from '@/services/emailConfigService'
+import { defaultEmailConfig, deleteEmailConfig, getCachedEmailConfig, loadEmailConfig, resetEmailConfig, saveEmailConfig, setActiveEmailProfile } from '@/services/emailConfigService'
 
 export default function EmailConfigForm() {
   const [form, setForm] = useState(defaultEmailConfig)
   const [profiles, setProfiles] = useState([])
   const [status, setStatus] = useState({ type: 'idle', message: '' })
+  const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [isTesting, setIsTesting] = useState(false)
 
-  const loadProfiles = () => {
-    const config = readEmailConfig()
-    setForm({ ...defaultEmailConfig, ...config, label: config.label || 'Primary account' })
-    setProfiles(Array.isArray(config.profiles) && config.profiles.length ? config.profiles : [{ ...defaultEmailConfig, ...config, label: config.label || 'Primary account', id: config.activeProfileId || config.id || 'primary' }])
+  const applyConfig = (config) => {
+    const next = { ...defaultEmailConfig, ...config, label: config?.label || 'Primary account' }
+    const nextProfiles = Array.isArray(config?.profiles) && config.profiles.length
+      ? config.profiles
+      : (next.serviceId || next.templateId || next.publicKey ? [{ ...next, id: next.activeProfileId || next.id || 'primary' }] : [])
+    setForm(next)
+    setProfiles(nextProfiles)
   }
 
   useEffect(() => {
-    loadProfiles()
+    let mounted = true
+    applyConfig(getCachedEmailConfig())
+    loadEmailConfig().then((result) => {
+      if (!mounted) return
+      applyConfig(result.data)
+      if (result.error) setStatus({ type: 'error', message: `Loaded cached EmailJS settings. ${result.error}` })
+      setIsLoading(false)
+    })
+    return () => { mounted = false }
   }, [])
 
   const updateField = (field, value) => setForm((current) => ({ ...current, [field]: value }))
 
-  const selectProfile = (profileId) => {
+  const selectProfile = async (profileId) => {
     const selectedProfile = profiles.find((profile) => profile.id === profileId)
     if (!selectedProfile) return
-    const active = setActiveEmailProfile(profileId)
-    setForm({ ...defaultEmailConfig, ...selectedProfile, ...active, label: selectedProfile.label || 'Primary account', activeProfileId: profileId })
-    setProfiles(active.profiles || [])
-    setStatus({ type: 'success', message: `${selectedProfile.label || 'Selected'} account is now active.` })
+    setStatus({ type: 'idle', message: '' })
+    const result = await setActiveEmailProfile(profileId)
+    if (result.error) {
+      setStatus({ type: 'error', message: result.error })
+      return
+    }
+    applyConfig(result.data)
+    setStatus({ type: 'success', message: `${selectedProfile.label || 'Selected'} account is now active on all devices.` })
   }
 
-  const saveConfig = (event) => {
+  const saveConfigHandler = async (event) => {
     event.preventDefault()
     setIsSaving(true)
     setStatus({ type: 'idle', message: '' })
 
-    try {
-      const saved = saveEmailConfig({
-        ...form,
-        id: form.id || form.activeProfileId || '',
-        label: form.label || form.departmentName || 'Primary account',
-      })
+    const result = await saveEmailConfig({
+      ...form,
+      id: form.id || form.activeProfileId || '',
+      label: form.label || form.departmentName || 'Primary account',
+    })
 
-      setForm({ ...defaultEmailConfig, ...saved, label: saved.label || 'Primary account' })
-      setProfiles(saved.profiles || [])
-      setStatus({ type: 'success', message: 'EmailJS account saved to this device only.' })
-    } catch {
-      setStatus({ type: 'error', message: 'Unable to save settings on this browser.' })
-    } finally {
-      setIsSaving(false)
+    if (result.error) {
+      setStatus({ type: 'error', message: result.error })
+    } else {
+      applyConfig(result.data)
+      setStatus({ type: 'success', message: 'EmailJS account saved. It is now available on all devices.' })
     }
+    setIsSaving(false)
   }
 
-  const removeProfile = () => {
+  const removeProfile = async () => {
     if (!form.id && !form.activeProfileId) return
-    const next = deleteEmailConfig(form.id || form.activeProfileId)
-    setForm({ ...defaultEmailConfig, ...next, label: next.label || 'Primary account' })
-    setProfiles(next.profiles || [])
-    setStatus({ type: 'success', message: 'Selected EmailJS account was removed from this device.' })
+    setIsSaving(true)
+    const result = await deleteEmailConfig(form.id || form.activeProfileId)
+    if (result.error) {
+      setStatus({ type: 'error', message: result.error })
+    } else {
+      applyConfig(result.data)
+      setStatus({ type: 'success', message: 'Selected EmailJS account was removed from all devices.' })
+    }
+    setIsSaving(false)
   }
 
-  const resetConfig = () => {
-    const cleared = resetEmailConfig()
-    setForm(cleared)
-    setProfiles([])
-    setStatus({ type: 'success', message: 'EmailJS settings reset for this device.' })
+  const resetConfigHandler = async () => {
+    setIsSaving(true)
+    const result = await resetEmailConfig()
+    if (result.error) {
+      setStatus({ type: 'error', message: result.error })
+    } else {
+      applyConfig(result.data)
+      setProfiles([])
+      setStatus({ type: 'success', message: 'EmailJS settings reset for all devices.' })
+    }
+    setIsSaving(false)
   }
 
   const sendTest = async () => {
@@ -110,11 +135,11 @@ export default function EmailConfigForm() {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_360px]">
-      <form onSubmit={saveConfig} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+      <form onSubmit={saveConfigHandler} className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="mb-5 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
           <p className="font-semibold">Admin EmailJS Accounts</p>
           <p className="mt-1 leading-6">
-            Save multiple EmailJS accounts for this browser. Switch between them when you need to send large batches, and each device keeps its own independent configuration.
+            Save EmailJS accounts for the system. The active account is stored in Supabase so it is available on all devices.
           </p>
         </div>
 
@@ -132,6 +157,7 @@ export default function EmailConfigForm() {
           <div className="mb-5 rounded-xl border border-slate-200 bg-slate-50 p-3">
             <div className="mb-2 flex items-center justify-between gap-3">
               <span className="text-sm font-medium text-slate-700">Saved accounts</span>
+              {isLoading && <span className="text-xs text-slate-500">Loading...</span>}
             </div>
             <div className="flex flex-wrap gap-2">
               {profiles.map((profile) => (
@@ -139,7 +165,7 @@ export default function EmailConfigForm() {
                   key={profile.id}
                   type="button"
                   onClick={() => selectProfile(profile.id)}
-                  className={`rounded-full border px-3 py-1.5 text-xs font-medium ${form.activeProfileId === profile.id || profile.id === readEmailConfig().activeProfileId ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'}`}
+                  className={`rounded-full border px-3 py-1.5 text-xs font-medium ${form.activeProfileId === profile.id ? 'border-blue-600 bg-blue-50 text-blue-700' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'}`}
                 >
                   {profile.label || 'EmailJS account'}
                 </button>
@@ -188,7 +214,6 @@ export default function EmailConfigForm() {
               placeholder="STI Attendance"
             />
           </label>
-
         </div>
 
         <label className="mt-6 flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
@@ -206,11 +231,11 @@ export default function EmailConfigForm() {
             <Save size={16} />{isSaving ? 'Saving...' : 'Save account'}
           </button>
 
-          <button type="button" onClick={resetConfig} className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+          <button type="button" onClick={resetConfigHandler} disabled={isSaving} className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60">
             <RotateCcw size={16} />Reset
           </button>
 
-          <button type="button" onClick={removeProfile} disabled={!form.id && !form.activeProfileId} className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50">
+          <button type="button" onClick={removeProfile} disabled={isSaving || (!form.id && !form.activeProfileId)} className="inline-flex items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50">
             <Trash2 size={16} />Delete selected
           </button>
 
