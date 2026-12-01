@@ -241,6 +241,11 @@ export default function EmailConfigForm() {
             <li>• <strong className="text-white">{'{{year_level}}'}</strong></li>
             <li>• <strong className="text-white">{'{{section}}'}</strong></li>
             <li>• <strong className="text-white">{'{{department_name}}'}</strong></li>
+            <li>• <strong className="text-white">{'{{certificate_url}}'}</strong> (timeout certificate link)</li>
+            <li>• <strong className="text-white">{'{{certificate_link}}'}</strong> (alias)</li>
+            <li>• <strong className="text-white">{'{{certificate_name}}'}</strong></li>
+            <li>• <strong className="text-white">{'{{{certificate_link_html}}}'}</strong> (clickable link HTML)</li>
+            <li>• <strong className="text-white">{'{{{certificate_button_html}}}'}</strong> (clickable button HTML)</li>
           </ul>
 
           <div className="rounded-xl border border-slate-700 bg-slate-900/50 p-3 text-xs text-slate-300">
@@ -254,7 +259,7 @@ export default function EmailConfigForm() {
           </div>
 
           <p className="rounded-lg border border-blue-500/30 bg-blue-500/10 p-3 text-xs text-blue-100">
-            This timeout email does not use certificate variables. It is sent when a student times out.
+            For a clickable certificate link, use <strong className="text-white">{'{{{certificate_link_html}}}'}</strong> (triple braces) in your EmailJS template. Use <strong className="text-white">{'{{certificate_url}}'}</strong> only for plain text. The app uploads the PDF to Supabase Storage and emails the public link.
           </p>
         </div>
       </aside>

@@ -182,3 +182,23 @@ export function buildTimeoutEmailPayload(student, event) {
     sender_name: config.senderName || config.departmentName || 'STI Attendance',
   }
 }
+
+export function buildCertificateEmailPayload(student, event, certificateUrl, certificateFileName) {
+  const payload = buildTimeoutEmailPayload(student, event)
+  const safeUrl = certificateUrl || ''
+  const safeName = certificateFileName || 'certificate.pdf'
+  const linkHtml = safeUrl
+    ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:underline;font-weight:600;">Download Certificate (${safeName})</a>`
+    : ''
+
+  return {
+    ...payload,
+    certificate_url: safeUrl,
+    certificate_link: safeUrl,
+    certificate_name: safeName,
+    certificate_link_html: linkHtml,
+    certificate_button_html: safeUrl
+      ? `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 16px;background:#2563eb;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;">Download Certificate</a>`
+      : '',
+  }
+}

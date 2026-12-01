@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Activity, ArrowUpRight, CalendarDays, CheckCircle2, Clock3, Copy, LogIn, RefreshCw, Settings, ShieldCheck, Users } from 'lucide-react'
+import { Activity, ArrowUpRight, CalendarDays, CheckCircle2, Clock3, Copy, LogIn, Mail, RefreshCw, Settings, ShieldCheck, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { toast, Toaster } from 'react-hot-toast'
 import MainLayout from '@/components/layout/MainLayout'
 import { useAuth } from '@/context/AuthContext'
 import { getEvents } from '@/services/eventService'
 import { getDashboardOverview } from '@/services/dashboardService'
-import { readEmailConfig } from '@/services/emailConfigService'
+import { readEmailConfig, setActiveEmailProfile } from '@/services/emailConfigService'
 
 function StatCard({ icon: Icon, label, value, detail, accent }) {
   return <article className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><div className="flex items-start justify-between"><div><p className="text-sm text-slate-500">{label}</p><p className="mt-2 text-3xl font-semibold tracking-tight text-slate-950">{value}</p></div><div className={`rounded-lg p-2.5 ${accent}`}><Icon size={19} /></div></div><p className="mt-4 flex items-center gap-1 text-xs text-slate-500"><ArrowUpRight size={13} className="text-emerald-600" />{detail}</p></article>
@@ -47,6 +47,7 @@ export default function DashboardPage() {
   const [isLoadingEvents, setIsLoadingEvents] = useState(false)
   const [isLoadingOverview, setIsLoadingOverview] = useState(false)
   const [emailProfiles, setEmailProfiles] = useState([])
+  const [activeEmailProfileId, setActiveEmailProfileId] = useState('')
   const isAdmin = user?.role === 'admin' || user?.role === 'super_admin'
   const isSuperAdmin = user?.role === 'super_admin'
 
@@ -56,7 +57,16 @@ export default function DashboardPage() {
       ? config.profiles
       : (config.serviceId || config.templateId || config.publicKey ? [{ ...config, id: config.id || config.activeProfileId || 'primary', label: config.label || 'Primary account' }] : [])
     setEmailProfiles(profiles)
+    setActiveEmailProfileId(config.activeProfileId || profiles[0]?.id || '')
   }, [user])
+
+  function handleEmailProfileChange(profileId) {
+    const next = setActiveEmailProfile(profileId)
+    setEmailProfiles(next.profiles || [])
+    setActiveEmailProfileId(next.activeProfileId || profileId)
+    const selected = (next.profiles || []).find((profile) => profile.id === (next.activeProfileId || profileId))
+    toast.success(`Active EmailJS account: ${selected?.label || 'Selected account'}`)
+  }
 
   async function refreshLogs() {
     setIsRefreshing(true)
@@ -136,7 +146,7 @@ export default function DashboardPage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm font-semibold text-slate-900">EmailJS admin settings</p>
-            <p className="mt-1 text-sm text-slate-500">Use a local browser configuration so each device can keep its own EmailJS account or service.</p>
+            <p className="mt-1 text-sm text-slate-500">Choose which EmailJS service account this device uses for timeout/certificate emails.</p>
           </div>
           <Link to="/settings" className="inline-flex items-center gap-2 rounded-lg bg-slate-950 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">
             <Settings size={16} /> Open settings
@@ -149,21 +159,37 @@ export default function DashboardPage() {
               No EmailJS account saved yet for this device.
             </div>
           ) : (
-            emailProfiles.map((profile) => (
-              <div key={profile.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-semibold text-slate-900">{profile.label || 'EmailJS account'}</p>
-                  {profile.id === readEmailConfig().activeProfileId && (
-                    <span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">Active</span>
-                  )}
+            <>
+              <label className="rounded-xl border border-slate-200 bg-slate-50 p-4 md:col-span-2 xl:col-span-3">
+                <span className="mb-2 flex items-center gap-2 text-sm font-semibold text-slate-900"><Mail size={16} className="text-blue-600" /> Active EmailJS account</span>
+                <select
+                  value={activeEmailProfileId}
+                  onChange={(event) => handleEmailProfileChange(event.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                >
+                  {emailProfiles.map((profile) => (
+                    <option key={profile.id} value={profile.id}>{profile.label || 'EmailJS account'}{profile.serviceId ? ` — ${profile.serviceId}` : ''}</option>
+                  ))}
+                </select>
+                <p className="mt-2 text-xs text-slate-500">The selected account is used by Time Out emails on this browser/device.</p>
+              </label>
+
+              {emailProfiles.map((profile) => (
+                <div key={profile.id} className={`rounded-xl border p-4 ${profile.id === activeEmailProfileId ? 'border-blue-200 bg-blue-50/40' : 'border-slate-200 bg-slate-50'}`}>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-slate-900">{profile.label || 'EmailJS account'}</p>
+                    {profile.id === activeEmailProfileId && (
+                      <span className="rounded-full bg-emerald-50 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">Active</span>
+                    )}
+                  </div>
+                  <div className="mt-3 space-y-1 text-xs text-slate-600">
+                    <p><span className="font-medium text-slate-700">Service:</span> {profile.serviceId || 'Not set'}</p>
+                    <p><span className="font-medium text-slate-700">Template:</span> {profile.templateId || 'Not set'}</p>
+                    <p><span className="font-medium text-slate-700">Department:</span> {profile.departmentName || profile.senderName || 'STI Attendance'}</p>
+                  </div>
                 </div>
-                <div className="mt-3 space-y-1 text-xs text-slate-600">
-                  <p><span className="font-medium text-slate-700">Service:</span> {profile.serviceId || 'Not set'}</p>
-                  <p><span className="font-medium text-slate-700">Template:</span> {profile.templateId || 'Not set'}</p>
-                  <p><span className="font-medium text-slate-700">Department:</span> {profile.departmentName || profile.senderName || 'STI Attendance'}</p>
-                </div>
-              </div>
-            ))
+              ))}
+            </>
           )}
         </div>
       </div>

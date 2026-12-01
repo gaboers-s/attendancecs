@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Download, Plus, RefreshCw, Upload } from 'lucide-react'
 import { Toaster } from 'react-hot-toast'
 import MainLayout from '@/components/layout/MainLayout'
@@ -14,6 +14,7 @@ export default function AttendancePage() {
 	const [records, setRecords] = useState([])
 	const selectedEvent = useMemo(() => events.find((event) => event.id === eventId) || null, [events, eventId])
 	const [isLoading, setIsLoading] = useState(false)
+	const refreshTimerRef = useRef(null)
 	const [courseFilter, setCourseFilter] = useState('all')
 	const [searchInput, setSearchInput] = useState('')
 	const [searchTerm, setSearchTerm] = useState('')
@@ -22,12 +23,12 @@ export default function AttendancePage() {
 	const [isImportOpen, setIsImportOpen] = useState(false)
 	const pageSize = 10
 
-	const loadAttendance = async (selectedEventId = eventId) => {
+	const loadAttendance = async (selectedEventId = eventId, { silent = false } = {}) => {
 		if (!selectedEventId) return
-		setIsLoading(true)
+		if (!silent) setIsLoading(true)
 		const result = await getAttendance(selectedEventId)
-		setRecords(result.error ? [] : result.data)
-		setIsLoading(false)
+		if (!result.error) setRecords(result.data)
+		if (!silent) setIsLoading(false)
 	}
 
 	useEffect(() => {
@@ -40,7 +41,23 @@ export default function AttendancePage() {
 
 	useEffect(() => {
 		if (!eventId) return
-		getAttendance(eventId).then((result) => setRecords(result.error ? [] : result.data))
+		loadAttendance(eventId)
+
+		const poll = setInterval(() => {
+			if (document.visibilityState === 'visible') loadAttendance(eventId, { silent: true })
+		}, 5000)
+
+		const onFocus = () => loadAttendance(eventId, { silent: true })
+		const onVisibility = () => { if (document.visibilityState === 'visible') loadAttendance(eventId, { silent: true }) }
+		window.addEventListener('focus', onFocus)
+		document.addEventListener('visibilitychange', onVisibility)
+
+		return () => {
+			clearInterval(poll)
+			if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current)
+			window.removeEventListener('focus', onFocus)
+			document.removeEventListener('visibilitychange', onVisibility)
+		}
 	}, [eventId])
 
 	const courseOptions = useMemo(() => Array.from(new Set(records.map((record) => record.course).filter(Boolean))).sort((a, b) => a.localeCompare(b)), [records])

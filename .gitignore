@@ -29,9 +29,16 @@ QUICK_SETUP.md
 SETUP_DEBUG.md
 STUDENT_MANAGEMENT_SETUP.md
 
+CSV_SAMPLE_50_STUDENTS.CSV
+
 # SQL / database schema files
 *.sql
 supabase/
+!supabase/
+supabase/*
+!supabase/migrations/
+supabase/migrations/*
+!supabase/migrations/010_certificate_templates.sql
 
 # Editor directories and files
 .vscode/*

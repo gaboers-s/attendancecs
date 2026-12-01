@@ -8,6 +8,7 @@ import EventsPage from '@/pages/EventsPage'
 import StudentsPage from '@/pages/StudentsPage'
 import AttendancePage from '@/pages/AttendancePage'
 import EmailConfigPage from '@/pages/EmailConfigPage'
+import CertificatesPage from '@/pages/CertificatesPage'
 
 export default function App() {
   return (
@@ -18,7 +19,7 @@ export default function App() {
           <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
           <Route path="/events" element={<ProtectedRoute><EventsPage /></ProtectedRoute>} />
           <Route path="/attendance" element={<ProtectedRoute><AttendancePage /></ProtectedRoute>} />
-          <Route path="/certificates" element={<ProtectedRoute><ModulePlaceholder /></ProtectedRoute>} />
+          <Route path="/certificates" element={<ProtectedRoute><CertificatesPage /></ProtectedRoute>} />
           <Route path="/students" element={<ProtectedRoute><StudentsPage /></ProtectedRoute>} />
           <Route path="/audit-logs" element={<ProtectedRoute requireSuperAdmin><ModulePlaceholder /></ProtectedRoute>} />
           <Route path="/settings" element={<ProtectedRoute requireSuperAdmin><EmailConfigPage /></ProtectedRoute>} />
